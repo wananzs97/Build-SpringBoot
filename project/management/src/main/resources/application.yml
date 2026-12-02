@@ -1,0 +1,6 @@
+server:
+  port: 9091
+
+logging:
+  file:
+    name: ./logs/management.log
