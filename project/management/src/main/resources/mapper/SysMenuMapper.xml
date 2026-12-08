@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.yao.management.mapper.SysMenuMapper">
+    <select id="selectPermissionByAdminId" resultType="java.lang.String">
+        select
+        DISTINCT sm.perms
+        FROM
+        sys_user as su
+        LEFT JOIN sys_user_role  as sur on  sur.user_id = su.id
+        LEFT JOIN sys_role_menu as srm on srm.role_id = sur.role_id
+        LEFT JOIN sys_menu sm on sm.id = srm .menu_id
+        where su.id = #{adminId}
+        and sm.`status` =0
+        AND sm.perms IS NOT NULL
+        AND sm.perms &lt;&gt;'';
+    </select>
+    <select id="getMenu" resultType="com.yao.management.pojo.vo.MenuVO">
+        SELECT
+            DISTINCT
+            m.id,
+            m.parent_id,
+            m.menu_name,
+            m.menu_type,
+            m.path,
+            m.component,
+            m.order_num,
+            m.visible,
+            m.perms
+        from
+            sys_user as u
+                LEFT JOIN sys_user_role r on r.user_id =  u.id
+                LEFT JOIN sys_role_menu srm on srm.role_id = r.role_id
+                LEFT JOIN sys_menu m on m.id = srm.menu_id
+                LEFT JOIN sys_role sr on sr.id = r.role_id
+        where u.id = #{adminId}
+          AND m.`status` = 0
+          and sr.`status` = 1
+          AND m.menu_type IN ('M', 'C')
+    </select>
+</mapper>

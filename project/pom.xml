@@ -30,6 +30,7 @@
         <common.version>0.0.1-SNAPSHOT</common.version>
         <hutool.version>5.8.48</hutool.version>
         <jwt.version>0.13.0</jwt.version>
+        <pagehelper.version>4.1.1</pagehelper.version>
     </properties>
 
 
@@ -101,6 +102,12 @@
             <artifactId>jjwt-jackson</artifactId>
             <version>${jwt.version}</version>
             <scope>runtime</scope>
+        </dependency>
+        <!--PageHelper依赖-->
+        <dependency>
+            <groupId>com.github.pagehelper</groupId>
+            <artifactId>pagehelper-spring-boot-starter</artifactId>
+            <version>${pagehelper.version}</version>
         </dependency>
 
     </dependencies>

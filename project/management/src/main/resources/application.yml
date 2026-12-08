@@ -1,6 +1,19 @@
 server:
   port: 9091
 
+spring:
+  profiles:
+    active: local
+    group:
+      local:
+        - datasource
+        - common-local
+
 logging:
   file:
     name: ./logs/management.log
+
+pagehelper:
+  helper-dialect: mysql      # 数据库方言，通常自动识别，显式指定更稳妥
+  reasonable: true           # 页码合理化（pageNum<=0查第一页，超过总页数查最后一页）
+  support-methods-arguments: true

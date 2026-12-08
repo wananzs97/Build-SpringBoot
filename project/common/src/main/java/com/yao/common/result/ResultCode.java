@@ -8,7 +8,10 @@ public enum ResultCode {
     FAIL(4001,"FAIL"),
     USER_EXISTS(4000,"用户已存在"),
     ERROR(4002,"业务繁忙"),
-    PASSWORD_FAIL(4003,"密码错误");
+    PASSWORD_FAIL(4003,"密码错误"),
+    UNLOGIN(4004,"未登录");
+
+
     public Integer code;
     public String message;
 
