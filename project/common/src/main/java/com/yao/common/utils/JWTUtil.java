@@ -23,7 +23,7 @@ public class JWTUtil {
     public static Claims parseToken(String token, String secretKey) {
         SecretKey key = getSecretKey(secretKey);
         return     Jwts.parser()
-                .verifyWith(key)
+                    .verifyWith(key)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();

@@ -61,3 +61,13 @@ export async function getAdminPage(page:number,pageSize:number):Promise<{records
  return {records:data.list,total:Number(data.total)}
 }
 
+
+export interface RoleOption { id:number; roleName:string }
+export async function getRoleOptions():Promise<RoleOption[]> {
+ const {data:body}=await http.get('/admin/role')
+ if(!Array.isArray(body?.data))throw new Error('角色选项响应格式不正确')
+ return body.data
+}
+export async function addAdmin(data:{userName:string;nickName?:string;phoneNumber:string;password:string;roles:number[]}) {
+ await http.post('/admin/add',data)
+}

@@ -1,7 +1,4 @@
 package com.yao.management.service.Impl;
-
-
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.pagehelper.Page;
@@ -10,13 +7,18 @@ import com.github.pagehelper.PageInfo;
 import com.yao.common.config.JwtProperties;
 import com.yao.common.exception.BusinessException;
 import com.yao.common.pojo.entity.SysUser;
+import com.yao.common.result.Result;
 import com.yao.common.result.ResultCode;
+import com.yao.common.utils.EncryptUtils;
 import com.yao.common.utils.JWTUtil;
 import com.yao.management.mapper.SysMenuMapper;
 import com.yao.management.mapper.SysRoleMapper;
 import com.yao.management.mapper.SysUserMapper;
+import com.yao.management.mapper.SysUserRoleMapper;
+import com.yao.management.pojo.dto.AddAdminRequest;
 import com.yao.management.pojo.dto.AdminLoginRequestDTO;
 import com.yao.management.pojo.dto.AdminPageRequest;
+import com.yao.management.pojo.entity.SysRole;
 import com.yao.management.pojo.vo.AdminLoginVO;
 import com.yao.management.pojo.vo.AdminPageVO;
 import com.yao.management.pojo.vo.MenuVO;
@@ -24,8 +26,7 @@ import com.yao.management.pojo.vo.RoleVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.yao.management.service.AdminService;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +36,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class AdminServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements AdminService {
-    private static final PasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
+
 
     @Autowired
     private SysUserMapper sysUserMapper;
@@ -49,6 +50,11 @@ public class AdminServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implem
     @Autowired
     private SysRoleMapper sysRoleMapper;
 
+    @Autowired
+    private SysUserRoleMapper sysUserRoleMapper;
+
+    private final String DEFAULT_NICKNAME="ADMIN";
+
     @Override
     public AdminLoginVO login(AdminLoginRequestDTO dto) {
         if (dto == null || dto.getUsername() == null || dto.getUsername().isBlank()
@@ -61,7 +67,7 @@ public class AdminServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implem
                 .eq(SysUser::getUserName, dto.getUsername().trim()));
         // 仅接受 BCrypt 哈希，不提供明文密码兼容或默认账号回退。
         if (sysUser == null || sysUser.getPassword() == null
-                || !PASSWORD_ENCODER.matches(dto.getPassword(), sysUser.getPassword())) {
+                || !EncryptUtils.matches(dto.getPassword(),sysUser.getPassword())) {
             throw new BusinessException(ResultCode.PASSWORD_FAIL, "账号或密码错误");
         }
         if (!Integer.valueOf(0).equals(sysUser.getStatus())
@@ -131,5 +137,39 @@ public class AdminServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implem
             record.setRoles(rolesVo);
         }
         return new PageInfo<>(adminPageVOIPage);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void addAdmin(AddAdminRequest request,String adminName) {
+        if (request == null){
+            throw  new BusinessException(ResultCode.REQUEST_NULL,"参数为空");
+        }
+        SysUser admin= sysUserMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUserName, request.getUserName()));
+        if (admin !=null){
+            throw new BusinessException(ResultCode.ERROR,"该管理员已存在");
+        }
+        SysUser sysUser = new SysUser();
+        sysUser.setUserName(request.getUserName());
+        sysUser.setPassword( EncryptUtils.encrypt(request.getPassword()));
+        if (request.getNickName() == null){
+            sysUser.setNickName(request.getUserName());
+        }else {
+            sysUser.setNickName(request.getNickName());
+        }
+        sysUser.setPhonenumber(request.getPhoneNumber());
+        sysUser.setCreateBy(adminName);
+        sysUser.setUpdateBy(adminName);
+        sysUserMapper.insert(sysUser);
+        List<Integer> roles = request.getRoles();
+        if (roles.isEmpty()){
+            throw new BusinessException(ResultCode.ERROR,"权限不能为空");
+        }
+        sysUserRoleMapper.inserByBatch(sysUser.getId(),roles);
+    }
+
+    @Override
+    public List<SysRole> getSysRole() {
+        return sysRoleMapper.selectList(Wrappers.<SysRole>lambdaQuery().eq(SysRole::getStatus,1));
     }
 }

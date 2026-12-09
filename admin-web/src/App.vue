@@ -3,14 +3,14 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { DataBoard, User, Key, Menu as MenuIcon, Search, Plus, ArrowRight, SwitchButton, Refresh, Lock, Monitor, Setting, Check } from '@element-plus/icons-vue'
-import { demoMode, login, getMenus, getAdminPage } from './api'
+import { demoMode, login, getMenus, getAdminPage, getRoleOptions, addAdmin } from './api'
 import { clearAuth, saveAuth, getToken } from './auth'
 import { db, nextId, record } from './store'
 import type { Admin, Role, Menu } from './store'
 
 import SidebarMenus from './SidebarMenus.vue'
 import { navigationTree, navigationPages } from './navigation'
-import type { AdminRecord } from './api'
+import type { AdminRecord, RoleOption } from './api'
 import type { MenuNode } from './navigation'
 const route = useRoute(), router = useRouter()
 const backendMenus = ref<MenuNode[]>([]), menusLoading = ref(false), menusError = ref('')
@@ -52,6 +52,11 @@ const displayName = computed(() => { void route.path; return sessionStorage.getI
 const today = new Intl.DateTimeFormat('zh-CN', { month:'long',day:'numeric',weekday:'long' }).format(new Date())
 const dialog = ref(false), editingId = ref<number | null>(null), saving = ref(false)
 const form = reactive({ userName:'', nickName:'', phone:'', password:'', roleIds:[] as number[], status:0, name:'', code:'', description:'', parentId:0, type:'C' as Menu['type'], path:'', perms:'', order:1 })
+const roleOptions=ref<RoleOption[]>([]),rolesLoading=ref(false),rolesError=ref('')
+async function loadRoleOptions(){
+ rolesLoading.value=true;rolesError.value='';roleOptions.value=[]
+ try{roleOptions.value=await getRoleOptions()}catch(error){rolesError.value=error instanceof Error?error.message:'角色加载失败'}finally{rolesLoading.value=false}
+}
 const permissionDialog = ref(false), selectedRole = ref<Role | null>(null)
 const treeRef = ref<{ setCheckedKeys:(keys:number[])=>void; getCheckedKeys:()=>number[]; getHalfCheckedKeys:()=>number[] }>()
 const names = (ids:number[]) => ids.map(id => db.roles.find(r=>r.id===id)?.name).filter(Boolean)
@@ -79,28 +84,34 @@ async function submitLogin(){
 async function logout(){try{await ElMessageBox.confirm('退出后需重新登录。当前演示数据会保留在本浏览器。','退出登录',{confirmButtonText:'退出登录',cancelButtonText:'取消',type:'warning'});clearAuth();await router.push('/login')}catch{/* 取消 */}}
 function requireDemo(){if(!demoMode){ElMessage.warning('此管理接口尚未对接，暂不执行写入');return false}return true}
 function openForm(kind:string, row?:Admin|Role|Menu){
- if(!requireDemo())return
+ if(kind!=='users'&&!requireDemo())return
+ if(kind==='users'&&row){ElMessage.warning('编辑接口尚未对接');return}
  editingId.value=row?.id??null
  Object.assign(form,{userName:'',nickName:'',phone:'',password:'',roleIds:[],status:kind==='roles'?1:0,name:'',code:'',description:'',parentId:0,type:'C',path:'',perms:'',order:1})
  if(row) Object.assign(form,JSON.parse(JSON.stringify(row)))
  dialog.value=true
+ if(kind==='users')void loadRoleOptions()
 }
 const dialogTitle=computed(()=>`${editingId.value?'编辑':'新增'}${route.path==='/users'?'管理员':route.path==='/roles'?'角色':'菜单节点'}`)
 async function saveForm(){
- if(!requireDemo())return
+ if(saving.value)return
  const kind=route.path
  if(kind==='/users'){
   if(!/^[A-Za-z0-9_.-]{3,30}$/.test(form.userName)){ElMessage.warning('账号须为 3–30 位字母、数字、点、横线或下划线');return}
-  if(!form.nickName.trim()){ElMessage.warning('请填写昵称');return}
-  if(form.phone && !/^1\d{10}$/.test(form.phone)){ElMessage.warning('请填写有效的 11 位手机号');return}
-  if(!editingId.value && (form.password.length<8 || new TextEncoder().encode(form.password).length>72)){ElMessage.warning('密码至少 8 个字符，UTF-8 编码后不超过 72 字节');return}
-  if(db.users.some(u=>u.id!==editingId.value&&(u.userName.toLowerCase()===form.userName.toLowerCase()||(form.phone&&u.phone===form.phone)))){ElMessage.warning('账号或手机号已存在');return}
-  if(!form.roleIds.length){ElMessage.warning('请至少选择一个角色');return}
-  if(editingId.value===100 && (form.status!==0||!form.roleIds.includes(1))){ElMessage.warning('演示管理员必须保留启用状态和管理员角色');return}
-  const data:Admin={id:editingId.value??nextId(db.users),userName:form.userName,nickName:form.nickName.trim(),phone:form.phone,roleIds:[...form.roleIds],status:form.status,createdAt:editingId.value?db.users.find(u=>u.id===editingId.value)!.createdAt:new Date().toLocaleDateString('sv-SE')}
-  const index=db.users.findIndex(u=>u.id===editingId.value); if(index<0)db.users.unshift(data);else db.users[index]=data
-  record(editingId.value?'编辑管理员':'新增管理员',data.nickName)
- }else if(kind==='/roles'){
+  if(form.phone&&!/^1\d{10}$/.test(form.phone)){ElMessage.warning('请填写有效手机号');return}
+  if(form.password.length<8||new TextEncoder().encode(form.password).length>72){ElMessage.warning('密码至少 8 个字符，UTF-8 编码后不超过 72 字节');return}
+  if(rolesLoading.value||rolesError.value||!form.roleIds.length){ElMessage.warning('请加载角色并至少选择一个角色');return}
+  saving.value=true
+  try{
+   await addAdmin({userName:form.userName.trim(),nickName:form.nickName.trim()||undefined,phoneNumber:form.phone.trim(),password:form.password,roles:[...form.roleIds]})
+   dialog.value=false;form.password='';ElMessage.success('管理员新增成功')
+   if(page.value!==1)page.value=1;else await loadAdmins()
+  }catch(error){ElMessage.error(error instanceof Error?error.message:'新增失败')}
+  finally{saving.value=false}
+  return
+ }
+ if(!requireDemo())return
+ if(kind==='/roles'){
   if(!form.name.trim()||!/^[A-Z][A-Z0-9_]{1,49}$/.test(form.code)){ElMessage.warning('填写角色名称和大写英文角色代码，如 OPERATOR');return}
   if(db.roles.some(r=>r.id!==editingId.value&&r.code===form.code)){ElMessage.warning('角色代码已存在');return}
   if(editingId.value===1&&form.status!==1){ElMessage.warning('演示管理员角色不能停用');return}
@@ -175,12 +186,12 @@ function refresh(){if(route.path==='/users'){void loadAdmins();return}query.valu
   </div>
  </div>
 
- <el-dialog v-model="dialog" :title="dialogTitle" width="520px" :close-on-click-modal="false" @closed="form.password=''">
+ <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @closed="form.password=''" v-model="dialog" :title="dialogTitle" width="520px">
   <div class="dialog-note">此操作仅更新当前浏览器的演示数据。</div><el-form label-position="top" @submit.prevent="saveForm">
-  <template v-if="route.path==='/users'"><div class="form-grid"><el-form-item label="管理员账号" required><el-input v-model="form.userName" maxlength="30" placeholder="例如 zhang.san"/></el-form-item><el-form-item label="昵称" required><el-input v-model="form.nickName" maxlength="30" placeholder="成员显示名称"/></el-form-item></div><el-form-item label="手机号"><el-input v-model="form.phone" maxlength="11" placeholder="选填，11 位手机号"/></el-form-item><el-form-item v-if="!editingId" label="初始密码" required><el-input v-model="form.password" type="password" show-password autocomplete="new-password" placeholder="至少 8 个字符"/><small class="field-note">演示不保存密码；真实账号密码需由后端安全处理。</small></el-form-item><el-form-item label="分配角色" required><el-select v-model="form.roleIds" multiple placeholder="请选择角色" style="width:100%"><el-option v-for="role in db.roles" :key="role.id" :label="role.name" :value="role.id" :disabled="role.status!==1"/></el-select></el-form-item><el-form-item label="账号状态"><el-radio-group v-model="form.status"><el-radio :value="0">正常</el-radio><el-radio :value="1">停用</el-radio></el-radio-group></el-form-item></template>
+  <template v-if="route.path==='/users'"><div class="form-grid"><el-form-item label="管理员账号" required><el-input v-model="form.userName" maxlength="30" placeholder="例如 zhang.san"/></el-form-item><el-form-item label="昵称"><el-input v-model="form.nickName" maxlength="30" placeholder="选填，留空使用后端默认昵称"/></el-form-item></div><el-form-item label="手机号"><el-input v-model="form.phone" maxlength="11" placeholder="选填，11 位手机号"/></el-form-item><el-form-item v-if="!editingId" label="初始密码" required><el-input v-model="form.password" type="password" show-password autocomplete="new-password" placeholder="至少 8 个字符"/><small class="field-note">密码由后端进行 BCrypt 哈希后保存。</small></el-form-item><el-form-item label="分配角色" required><el-select v-model="form.roleIds" :loading="rolesLoading" :disabled="rolesLoading||!!rolesError" multiple placeholder="请选择角色" style="width:100%"><el-option v-for="role in roleOptions" :key="role.id" :label="role.roleName" :value="role.id"/></el-select></el-form-item><div v-if="rolesError"><el-alert :title="rolesError" type="error" :closable="false"/><el-button @click="loadRoleOptions">重试加载角色</el-button></div><p v-else-if="!rolesLoading&&!roleOptions.length">暂无可分配角色</p></template>
   <template v-else-if="route.path==='/roles'"><el-form-item label="角色名称" required><el-input v-model="form.name" maxlength="50" placeholder="例如内容运营"/></el-form-item><el-form-item label="角色代码" required><el-input v-model="form.code" maxlength="50" placeholder="例如 CONTENT_OPERATOR" :disabled="editingId===1"/></el-form-item><el-form-item label="角色说明"><el-input v-model="form.description" type="textarea" :rows="3" maxlength="200" show-word-limit/></el-form-item><el-form-item label="角色状态"><el-radio-group v-model="form.status"><el-radio :value="1">启用</el-radio><el-radio :value="0">停用</el-radio></el-radio-group></el-form-item></template>
   <template v-else><el-form-item label="父级节点"><el-select v-model="form.parentId" style="width:100%"><el-option label="顶级节点" :value="0"/><el-option v-for="menu in parentOptions" :key="menu.id" :label="menu.name" :value="menu.id"/></el-select></el-form-item><div class="form-grid"><el-form-item label="节点名称" required><el-input v-model="form.name" maxlength="60"/></el-form-item><el-form-item label="类型"><el-select v-model="form.type"><el-option label="目录" value="M"/><el-option label="菜单" value="C"/><el-option label="按钮" value="F"/></el-select></el-form-item></div><el-form-item v-if="form.type!=='F'" label="路由地址" :required="form.type==='C'"><el-input v-model="form.path" placeholder="例如 /users"/></el-form-item><el-form-item label="权限标识" :required="form.type==='F'"><el-input v-model="form.perms" placeholder="例如 user:add" maxlength="100"/></el-form-item><div class="form-grid"><el-form-item label="显示顺序"><el-input-number v-model="form.order" :min="0" :max="999"/></el-form-item><el-form-item label="状态"><el-radio-group v-model="form.status"><el-radio :value="0">正常</el-radio><el-radio :value="1">停用</el-radio></el-radio-group></el-form-item></div></template>
-  <div class="dialog-actions"><el-button @click="dialog=false">取消</el-button><el-button type="primary" native-type="submit" :loading="saving">保存{{demoMode?'演示数据':''}}</el-button></div></el-form>
+  <div class="dialog-actions"><el-button :disabled="saving" @click="dialog=false">取消</el-button><el-button type="primary" native-type="submit" :loading="saving" :disabled="saving||(route.path==='/users'&&(rolesLoading||!!rolesError))">保存{{demoMode?'演示数据':''}}</el-button></div></el-form>
  </el-dialog>
  <el-dialog v-model="permissionDialog" title="配置菜单权限" width="540px" :close-on-click-modal="false"><div class="permission-role"><span class="role-emblem"><el-icon><Key/></el-icon></span><div><strong>{{selectedRole?.name}}</strong><small>{{selectedRole?.code}}</small></div></div><p class="permission-help">分别选择页面与操作权限；勾选菜单不会自动授予全部按钮权限。</p><el-tree ref="treeRef" :data="menuTree" node-key="id" show-checkbox check-strictly default-expand-all :props="{label:'name',children:'children'}" class="permission-tree"/><div class="dialog-note">这里只维护演示授权关系，真实访问控制仍由后端执行。</div><template #footer><el-button @click="permissionDialog=false">取消</el-button><el-button type="primary" @click="savePermissions">保存权限</el-button></template></el-dialog>
 </template>
@@ -192,3 +203,4 @@ function refresh(){if(route.path==='/users'){void loadAdmins();return}query.valu
 <style scoped>
 .menu-state{display:block;padding:12px 16px;font-size:13px;line-height:1.6}.menu-state button{cursor:pointer;padding:6px 12px}
 </style>
+
